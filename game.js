@@ -19,30 +19,43 @@ function store() { try { localStorage.setItem(KEY, JSON.stringify(save)); } catc
 
 /* ---------- Ton ---------- */
 let ac = null, noiseBuf = null, musicTimer = 0, step = 0, nextNote = 0;
+// iPhone: Ton geht erst beim Loslassen des Fingers an, und 'playback' spielt auch bei Stummschaltung.
+// Haengt der Ton (zum Beispiel nach einem Anruf), wird er bei der naechsten Beruehrung neu aufgebaut
+let wakeT = 0, out = null;
+function wake(on) {
+  try { if (navigator.audioSession) navigator.audioSession.type = on ? 'playback' : 'auto'; } catch (e) { /* aeltere iPhones */ }
+  if (!ac || ac.state === 'running' || document.hidden) return;
+  const x = ac; x.resume().catch(() => {}); clearTimeout(wakeT);
+  wakeT = setTimeout(() => { if (ac === x && x.state !== 'running' && !document.hidden) { ac = null; x.close().catch(() => {}); } }, 700);
+}
+function speaker() { // etwas lauter, ohne zu uebersteuern
+  const g = ac.createGain(), k = ac.createDynamicsCompressor(); g.gain.value = 2.2; g.connect(k); k.connect(ac.destination); out = g;
+}
 function audioOn() {
   if (!ac) {
     const A = window.AudioContext || window.webkitAudioContext;
     if (!A) return;
-    ac = new A();
+    ac = new A(); speaker();
     noiseBuf = ac.createBuffer(1, ac.sampleRate * 0.5, ac.sampleRate);
     const d = noiseBuf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-    musicTimer = setInterval(music, 60);
+    if (!musicTimer) musicTimer = setInterval(music, 60);
   }
-  if (ac.state !== 'running' && !document.hidden) ac.resume();
+  wake(save.sound || save.music);
 }
+for (const t of ['touchend', 'click', 'keydown']) document.addEventListener(t, audioOn, true);
 function tone(f, dur, type, vol, to, at) {
   const t = at || ac.currentTime, o = ac.createOscillator(), g = ac.createGain();
   o.type = type; o.frequency.setValueAtTime(f, t);
   if (to) o.frequency.exponentialRampToValueAtTime(to, t + dur);
   g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + dur);
+  o.connect(g); g.connect(out); o.start(t); o.stop(t + dur);
 }
 function noise(dur, vol, freq, at) {
   const t = at || ac.currentTime, s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
   s.buffer = noiseBuf; f.type = 'lowpass'; f.frequency.value = freq;
   g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  s.connect(f); f.connect(g); g.connect(ac.destination); s.start(t); s.stop(t + dur);
+  s.connect(f); f.connect(g); g.connect(out); s.start(t); s.stop(t + dur);
 }
 const lastSfx = {};
 const SFX = {
@@ -66,7 +79,7 @@ function sfx(n) {
 }
 const BASS = [55, 55, 82.4, 55, 65.4, 65.4, 98, 65.4, 49, 49, 73.4, 49, 58.3, 58.3, 87.3, 73.4];
 function music() {
-  if (!save.music || ac.state !== 'running' || G.mode !== 'play') { nextNote = 0; return; }
+  if (!save.music || !ac || ac.state !== 'running' || G.mode !== 'play') { nextNote = 0; return; }
   if (nextNote < ac.currentTime) nextNote = ac.currentTime + 0.05;
   const len = G.boss ? 0.15 : 0.18;
   while (nextNote < ac.currentTime + 0.2) {
