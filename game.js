@@ -1,4 +1,4 @@
-/* Neon Arena - Spiellogik. Laeuft offline, ohne externe Bibliotheken. */
+/* Glowdrom (frueher Neon Arena) - Spiellogik. Laeuft offline, ohne externe Bibliotheken. */
 (function () {
 'use strict';
 
@@ -16,6 +16,14 @@ const KEY = 'neonarena1';
 const save = { best: 0, bestWave: 0, coins: 0, shop: {}, sound: true, music: true, vib: true, run: null };
 try { Object.assign(save, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { /* Standardwerte */ }
 function store() { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch (e) { /* kein Speicher */ } }
+
+/* ---------- Sprache ---------- */
+// Deutsch auf deutschen Geraeten, sonst Englisch. Im Menue umschaltbar
+const german = () => (save.lang || (/^de/i.test(navigator.language || '') ? 'de' : 'en')) === 'de';
+const L = (de, en) => german() ? de : en;
+const name = o => german() ? o.n : o.e[0], info = o => german() ? o.d : o.e[1];
+const mouse = () => matchMedia('(hover:hover) and (pointer:fine)').matches;
+function setLang() { document.documentElement.lang = L('de', 'en'); $('dashBtn').setAttribute('aria-label', L('Ausweichen', 'Dash')); }
 
 /* ---------- Ton ---------- */
 let ac = null, noiseBuf = null, musicTimer = 0, step = 0, nextNote = 0;
@@ -108,9 +116,9 @@ const TYPES = {
   splitter:{ hp: 9,  sp: 120, r: 9,  dmg: 6,  col: '#3df0b2', sides: 6, score: 5,  from: 99, weight: 0 }
 };
 const BOSSES = [
-  { name: 'Der Wächter', col: '#ff4d6d', sides: 6, attacks: ['ring', 'fan', 'charge'] },
-  { name: 'Die Spirale', col: '#b388ff', sides: 8, attacks: ['spiral', 'fan', 'summon'] },
-  { name: 'Der Koloss', col: '#ff8c42', sides: 4, attacks: ['charge', 'ring', 'spiral', 'summon'] }
+  { n: 'Der Wächter', e: ['The Guardian'], col: '#ff4d6d', sides: 6, attacks: ['ring', 'fan', 'charge'] },
+  { n: 'Die Spirale', e: ['The Spiral'], col: '#b388ff', sides: 8, attacks: ['spiral', 'fan', 'summon'] },
+  { n: 'Der Koloss', e: ['The Colossus'], col: '#ff8c42', sides: 4, attacks: ['charge', 'ring', 'spiral', 'summon'] }
 ];
 const UPGRADES = [
   { id: 'dmg',    n: 'Stärkere Munition', d: '+25 % Schaden', max: 8, c: '#ff5d8f', f: s => s.dmg *= 1.25 },
@@ -133,6 +141,13 @@ const SHOP = [
   { id: 'speed', n: 'Antrieb', d: '+3 % Tempo', cost: 40 },
   { id: 'coin', n: 'Handel', d: '+10 % Münzen am Rundenende', cost: 60 }
 ];
+const EN = {
+  dmg: ['Stronger Ammo', '+25% damage'], rate: ['Rapid Fire', '+18% fire rate'], shots: ['Multishot', '+1 projectile, slightly less damage per hit'],
+  pierce: ['Piercing Rounds', 'Shots pass through 1 more enemy'], crit: ['Targeting System', '+10% chance to deal double damage'], hp: ['Armor', '+25 max health and heal 40'],
+  regen: ['Nanobots', '+0.8 health per second'], speed: ['Thrusters', '+10% speed'], dash: ['Quick Charge', 'Dash recharges 20% faster'],
+  orbit: ['Guardian Blades', '+1 blade circles around you'], boom: ['Chain Reaction', 'Defeated enemies explode more often (+15%)'], range: ['Long Sight', '+20% range, bigger coin magnet'], heal: ['Repair', 'Restores 50 health']
+}, ENSHOP = { hp: ['Hull', '+10 starting health'], dmg: ['Weapons Lab', '+6% starting damage'], speed: ['Engine', '+3% speed'], coin: ['Trade', '+10% coins at the end of a run'] };
+UPGRADES.concat(HEAL).forEach(u => { u.e = EN[u.id]; }); SHOP.forEach(i => { i.e = ENSHOP[i.id]; });
 const SHOPMAX = 8;
 const lvl = id => save.shop[id] || 0;
 const shopCost = i => Math.round(i.cost * Math.pow(1.5, lvl(i.id)));
@@ -163,8 +178,10 @@ function startWave(w) {
   G.bossPending = boss;
   save.run = { wave: w, score: G.score, coins: G.coins, taken: Object.assign({}, G.taken), s: Object.assign({}, P.s) };
   store();
-  if (boss) { banner('Bosskampf', BOSSES[(w / 5 - 1) % 3].name); sfx('boss'); }
-  else banner('Welle ' + w, w === 1 ? 'Der Pfeil folgt deinem Finger. Du schießt automatisch.' : '');
+  if (boss) { banner(L('Bosskampf', 'Boss Fight'), name(BOSSES[(w / 5 - 1) % 3])); sfx('boss'); }
+  else banner(L('Welle ', 'Wave ') + w, w > 1 ? '' : mouse()
+    ? L('Bewegen: WASD, Pfeiltasten oder Maus gedrückt halten. Ausweichen: Leertaste. Du schießt automatisch.', 'Move: WASD, arrow keys or hold the mouse button. Dash: Space. You shoot automatically.')
+    : L('Der Pfeil folgt deinem Finger. Du schießt automatisch.', 'The arrow follows your finger. You shoot automatically.'));
   show(null); measure();
 }
 let bannerTimer = 0;
@@ -173,7 +190,7 @@ function banner(a, b) {
   const el = $('banner'); el.textContent = a;
   if (b) { const s = document.createElement('small'); s.textContent = b; el.appendChild(s); }
   el.style.opacity = 1; clearTimeout(bannerTimer);
-  bannerTimer = setTimeout(() => { el.style.opacity = 0; }, b ? 2600 : 1400);
+  bannerTimer = setTimeout(() => { el.style.opacity = 0; }, b ? Math.max(2600, b.length * 50) : 1400);
 }
 
 /* ---------- Gegner ---------- */
@@ -187,7 +204,7 @@ function addFoe(type, x, y) {
 function addBoss() {
   const n = G.wave / 5, b = BOSSES[(n - 1) % 3], hp = 750 * Math.pow(n, 1.55);
   const f = { type: 'boss', x: WORLD.w / 2, y: P.y > WORLD.h / 2 ? FIELD.t + 110 : FIELD.b - 110, hp, max: hp, r: 46, sp: 58, dmg: 22 * dmgScale(G.wave),
-    col: b.col, sides: b.sides, score: 400 * n, a: 0, cd: 1.6, flash: 0, orb: 0, kx: 0, ky: 0, name: b.name, attacks: b.attacks, k: 0, act: null, actT: 0, tick: 0 };
+    col: b.col, sides: b.sides, score: 400 * n, a: 0, cd: 1.6, flash: 0, orb: 0, kx: 0, ky: 0, b, attacks: b.attacks, k: 0, act: null, actT: 0, tick: 0 };
   foes.push(f); G.boss = f;
 }
 function mark(type) {
@@ -413,32 +430,33 @@ function pause() { if (G.mode === 'play') { G.mode = 'pause'; releaseStick(); sh
 
 /* ---------- Oberflaeche ---------- */
 let shown = 'menu';
-const fmt = n => Math.round(n).toLocaleString('de-DE');
+const fmt = n => Math.round(n).toLocaleString(L('de-DE', 'en-US'));
 const btn = (act, label, cls) => `<button class="btn ${cls || ''}" data-act="${act}">${label}</button>`;
 function toggles() {
-  const t = (k, l) => btn('t-' + k, l + (save[k] ? ' an' : ' aus'), save[k] ? '' : 'off');
-  return `<div class="row">${t('sound', 'Ton')}${t('music', 'Musik')}${t('vib', 'Vibration')}</div>`;
+  const t = (k, l) => btn('t-' + k, l + (save[k] ? L(' an', ' on') : L(' aus', ' off')), save[k] ? '' : 'off');
+  return `<div class="row">${t('sound', L('Ton', 'Sound'))}${t('music', L('Musik', 'Music'))}${t('vib', 'Vibration')}</div>`;
 }
+const coinsN = n => `${fmt(n)} ${L(n === 1 ? 'Münze' : 'Münzen', n === 1 ? 'coin' : 'coins')}`;
 const SCREENS = {
-  menu: () => `<h1>Neon<br><b>Arena</b></h1><p>${save.best ? `Rekord: ${fmt(save.best)} Punkte, Welle ${save.bestWave}` : 'Überlebe die Wellen. Werde stärker. Besiege die Bosse.'}</p>
-    ${save.run ? btn('continue', `Fortsetzen ab Welle ${save.run.wave}`, 'main') + btn('new', 'Neues Spiel') : btn('new', 'Spielen', 'main')}
-    ${btn('shop', `Werkstatt (${fmt(save.coins)} Münzen)`)}${toggles()}`,
-  upgrade: () => `<h2>Welle ${G.wave} geschafft</h2><p>Wähle eine Verbesserung.</p>` + G.choices.map((u, i) =>
-    `<button class="card" style="--c:${u.c}" data-act="up-${i}"><strong>${u.n}<em>${u === HEAL ? '' : `Stufe ${(G.taken[u.id] || 0) + 1}`}</em></strong><span>${u.d}</span></button>`).join(''),
-  pause: () => `<h2>Pause</h2><p>Welle ${G.wave}, ${fmt(G.score)} Punkte</p>${btn('resume', 'Weiterspielen', 'main')}${toggles()}${btn('menu', 'Zum Hauptmenü')}<p>Du kannst später am Anfang dieser Welle weitermachen.</p>`,
-  over: () => `<h2>Zerstört in Welle ${G.wave}</h2>${G.record ? '<div class="new">Neuer Rekord!</div>' : ''}
-    <div class="stats"><span>Punkte</span><b>${fmt(G.score)}</b><span>Rekord</span><b>${fmt(save.best)}</b><span>Münzen verdient</span><b>${fmt(G.earned)}</b></div>
-    ${btn('new', 'Nochmal spielen', 'main')}${btn('shop', `Werkstatt (${fmt(save.coins)} Münzen)`)}${btn('menu', 'Hauptmenü')}`,
-  shop: () => `<h2>Werkstatt</h2><p>${fmt(save.coins)} Münzen. Käufe gelten dauerhaft ab dem nächsten neuen Spiel.</p>` + SHOP.map(i => {
+  menu: () => `<h1>Glow<br><b>drom</b></h1><p>${save.best ? L(`Rekord: ${fmt(save.best)} Punkte, Welle ${save.bestWave}`, `Best: ${fmt(save.best)} points, wave ${save.bestWave}`) : L('Überlebe die Wellen. Werde stärker. Besiege die Bosse.', 'Survive the waves. Grow stronger. Beat the bosses.')}</p>
+    ${save.run ? btn('continue', L('Fortsetzen ab Welle ', 'Continue from wave ') + save.run.wave, 'main') + btn('new', L('Neues Spiel', 'New Game')) : btn('new', L('Spielen', 'Play'), 'main')}
+    ${btn('shop', `${L('Werkstatt', 'Workshop')} (${coinsN(save.coins)})`)}${toggles()}${btn('lang', L('English', 'Deutsch'), 'small')}`,
+  upgrade: () => `<h2>${L(`Welle ${G.wave} geschafft`, `Wave ${G.wave} cleared`)}</h2><p>${L('Wähle eine Verbesserung.', 'Choose an upgrade.')}</p>` + G.choices.map((u, i) =>
+    `<button class="card" style="--c:${u.c}" data-act="up-${i}"><strong>${name(u)}<em>${u === HEAL ? '' : `${L('Stufe', 'Level')} ${(G.taken[u.id] || 0) + 1}`}</em></strong><span>${info(u)}</span></button>`).join(''),
+  pause: () => `<h2>${L('Pause', 'Paused')}</h2><p>${L('Welle', 'Wave')} ${G.wave}, ${fmt(G.score)} ${L('Punkte', 'points')}</p>${btn('resume', L('Weiterspielen', 'Resume'), 'main')}${toggles()}${btn('menu', L('Zum Hauptmenü', 'Main Menu'))}<p>${L('Du kannst später am Anfang dieser Welle weitermachen.', 'You can continue later from the start of this wave.')}</p>`,
+  over: () => `<h2>${L('Zerstört in Welle', 'Destroyed in wave')} ${G.wave}</h2>${G.record ? `<div class="new">${L('Neuer Rekord!', 'New record!')}</div>` : ''}
+    <div class="stats"><span>${L('Punkte', 'Score')}</span><b>${fmt(G.score)}</b><span>${L('Rekord', 'Best')}</span><b>${fmt(save.best)}</b><span>${L('Münzen verdient', 'Coins earned')}</span><b>${fmt(G.earned)}</b></div>
+    ${btn('new', L('Nochmal spielen', 'Play Again'), 'main')}${btn('shop', `${L('Werkstatt', 'Workshop')} (${coinsN(save.coins)})`)}${btn('menu', L('Hauptmenü', 'Main Menu'))}`,
+  shop: () => `<h2>${L('Werkstatt', 'Workshop')}</h2><p>${coinsN(save.coins)}. ${L('Käufe gelten dauerhaft ab dem nächsten neuen Spiel.', 'Upgrades are permanent and apply from your next new game.')}</p>` + SHOP.map(i => {
     const l = lvl(i.id), m = l >= SHOPMAX, c = shopCost(i);
-    return `<button class="card ${m || c > save.coins ? 'off' : ''}" data-act="buy-${i.id}"><strong>${i.n}<em>${m ? 'Voll ausgebaut' : fmt(c) + ' Münzen'}</em></strong><span>${i.d} (Stufe ${l} von ${SHOPMAX})</span></button>`;
-  }).join('') + btn('menu', 'Zurück')
+    return `<button class="card ${m || c > save.coins ? 'off' : ''}" data-act="buy-${i.id}"><strong>${name(i)}<em>${m ? L('Voll ausgebaut', 'Maxed out') : coinsN(c)}</em></strong><span>${info(i)} (${L(`Stufe ${l} von`, `level ${l} of`)} ${SHOPMAX})</span></button>`;
+  }).join('') + btn('menu', L('Zurück', 'Back'))
 };
-function show(name) {
-  shown = name;
-  $('screen').hidden = !name;
-  $('hud').hidden = name === 'menu' || name === 'shop' || name === 'over';
-  if (name) { $('panel').innerHTML = SCREENS[name](); $('screen').scrollTop = 0; }
+function show(id) {
+  shown = id;
+  $('screen').hidden = !id;
+  $('hud').hidden = id === 'menu' || id === 'shop' || id === 'over';
+  if (id) { $('panel').innerHTML = SCREENS[id](); $('screen').scrollTop = 0; }
 }
 function act(a) {
   audioOn(); if (a !== 'pause') sfx('tap');
@@ -448,6 +466,7 @@ function act(a) {
   else if (a === 'resume') { G.mode = 'play'; show(null); }
   else if (a === 'menu') { G.mode = 'menu'; clearField(); show('menu'); }
   else if (a === 'shop') { G.mode = 'menu'; clearField(); show('shop'); }
+  else if (a === 'lang') { save.lang = L('en', 'de'); store(); setLang(); show(shown); }
   else if (a.startsWith('up-')) choose(+a.slice(3));
   else if (a.startsWith('t-')) { const k = a.slice(2); save[k] = !save[k]; store(); show(shown); }
   else if (a.startsWith('buy-')) {
@@ -483,8 +502,9 @@ cv.addEventListener('pointermove', e => { if (e.pointerId === stick.id) aim(e); 
 const lift = e => { if (e.pointerId === stick.id) { releaseStick(); stick.go = G.mode === 'play'; } };
 cv.addEventListener('pointerup', lift); cv.addEventListener('pointercancel', lift);
 $('dashBtn').addEventListener('pointerdown', e => { e.preventDefault(); dash(); });
-addEventListener('keydown', e => { keys[e.key.toLowerCase()] = true; if (e.key === ' ') { e.preventDefault(); dash(); } if (e.key === 'Escape') window.onNativeBack(); });
+addEventListener('keydown', e => { keys[e.key.toLowerCase()] = true; if (G.mode === 'play' && /^( |Arrow.*)$/.test(e.key)) e.preventDefault(); if (e.key === ' ' && !e.repeat) dash(); if (G.mode === 'upgrade' && /^[1-3]$/.test(e.key)) choose(e.key - 1); if (e.key === 'Escape') window.onNativeBack(); });
 addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
 addEventListener('contextmenu', e => e.preventDefault());
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { pause(); if (ac) ac.suspend(); } else if (ac) ac.resume();
@@ -495,7 +515,8 @@ let W = 0, H = 0, S = 1, dpr = 1;
 function resize() {
   dpr = Math.min(window.devicePixelRatio || 1, 2);
   W = cv.clientWidth || innerWidth; H = cv.clientHeight || innerHeight; cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
-  S = Math.min(W, H) / VIEW; WORLD.w = W / S; WORLD.h = H / S; measure();
+  S = Math.min(W, H) / (W > H && H >= 480 ? 660 : VIEW); // am PC im Querformat etwas mehr Platz nach oben und unten
+  WORLD.w = W / S; WORLD.h = H / S; measure();
 }
 function measure() {
   const hudEl = $('hud'), top = hudEl.hidden ? 0 : hudEl.querySelector('.top').getBoundingClientRect().bottom + (G.wave % 5 ? 4 : 40);
@@ -583,11 +604,11 @@ function hud() {
   if (!P || $('hud').hidden) return;
   const h = Math.round(clamp(P.s.hp / P.s.maxHp, 0, 1) * 100);
   hudSet('hp', h, v => { hpI.style.width = v + '%'; $('hpBar').classList.toggle('low', v < 30); });
-  hudSet('w', 'Welle ' + G.wave, v => $('hWave').textContent = v);
+  hudSet('w', L('Welle ', 'Wave ') + G.wave, v => $('hWave').textContent = v);
   hudSet('s', fmt(G.score), v => $('hScore').textContent = v);
   hudSet('c', '● ' + G.coins, v => $('hCoins').textContent = v);
   hudSet('d', Math.round((1 - P.dashCd / P.s.dashMax) * 100), v => $('dashBtn').style.setProperty('--p', v + '%'));
-  hudSet('b', G.boss ? G.boss.name : '', v => { $('bossBox').hidden = !v; $('bossName').textContent = v; });
+  hudSet('b', G.boss ? name(G.boss.b) : '', v => { $('bossBox').hidden = !v; $('bossName').textContent = v; });
   if (G.boss) hudSet('bh', Math.ceil(G.boss.hp / G.boss.max * 100), v => bossI.style.width = v + '%');
 }
 let last = 0;
@@ -601,9 +622,9 @@ function frame(t) {
   } else if (G.mode === 'over') { effects(dt); G.shake = Math.max(0, G.shake - dt * 30); }
   draw(); hud();
 }
-show('menu'); requestAnimationFrame(frame);
+setLang(); show('menu'); requestAnimationFrame(frame);
 
 // Zugriff fuer automatische Tests
-window.__arena = { WORLD, FIELD, G, save, stick, update, draw, begin, choose, dash, act, startWave,
+window.__arena = { WORLD, FIELD, G, save, stick, update, draw, begin, choose, dash, act, startWave, clear() { shots = []; bolts = []; parts = []; coins = []; marks = []; texts = []; },
   get P() { return P; }, get foes() { return foes; }, get bolts() { return bolts; }, get marks() { return marks; }, set quiet(v) { quiet = v; } };
 })();
