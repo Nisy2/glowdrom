@@ -151,7 +151,7 @@ function startWave(w) {
   save.run = { wave: w, score: G.score, coins: G.coins, taken: Object.assign({}, G.taken), s: Object.assign({}, P.s) };
   store();
   if (boss) { banner('Bosskampf', BOSSES[(w / 5 - 1) % 3].name); sfx('boss'); }
-  else banner('Welle ' + w, w === 1 ? 'Ziehen zum Bewegen. Du schießt automatisch.' : '');
+  else banner('Welle ' + w, w === 1 ? 'Der Pfeil folgt deinem Finger. Du schießt automatisch.' : '');
   show(null); measure();
 }
 let bannerTimer = 0;
@@ -241,18 +241,23 @@ function update(dt) {
   G.t += dt; G.shake = Math.max(0, G.shake - dt * 30);
   const s = P.s;
   // Spieler
-  let ix = stick.x, iy = stick.y;
-  if (!stick.on) {
+  let ix = 0, iy = 0, far = Infinity, top = s.speed;
+  if (Object.values(keys).some(Boolean)) stick.go = false;
+  if (stick.on || stick.go) { // der Pfeil fliegt direkt zum Finger, nach kurzem Tippen bis zu dieser Stelle
+    ix = clamp(stick.x + stick.gx, P.r, WORLD.w - P.r) - P.x; iy = clamp(stick.y + stick.gy, FIELD.t + P.r, FIELD.b - P.r) - P.y;
+    far = Math.hypot(ix, iy); top = s.speed * FOLLOW;
+    if (far > 1) { ix /= far; iy /= far; } else { ix = iy = 0; stick.go = false; }
+  } else {
     ix = (keys.d || keys.arrowright ? 1 : 0) - (keys.a || keys.arrowleft ? 1 : 0);
     iy = (keys.s || keys.arrowdown ? 1 : 0) - (keys.w || keys.arrowup ? 1 : 0);
     const l = Math.hypot(ix, iy); if (l > 1) { ix /= l; iy /= l; }
   }
   const il = Math.hypot(ix, iy);
-  if (il > 0.1) { P.dx = ix / il; P.dy = iy / il; }
+  if (il > 0.1 && P.dashT <= 0) { P.dx = ix / il; P.dy = iy / il; }
   if (P.dashT > 0) {
-    P.dashT -= dt; P.x += P.dx * 780 * dt; P.y += P.dy * 780 * dt;
+    P.dashT -= dt; P.x += P.dx * 1500 * dt; P.y += P.dy * 1500 * dt;
     parts.push({ x: P.x, y: P.y, vx: 0, vy: 0, t: 0.25, m: 0.25, c: '#46c8ff', z: 9 });
-  } else { P.x += ix * s.speed * dt; P.y += iy * s.speed * dt; }
+  } else { const go = Math.min(far, top * dt); P.x += ix * go; P.y += iy * go; }
   P.x = clamp(P.x, P.r, WORLD.w - P.r); P.y = clamp(P.y, FIELD.t + P.r, FIELD.b - P.r);
   P.inv -= dt; P.dashCd = Math.max(0, P.dashCd - dt); P.fire -= dt;
   s.hp = Math.min(s.maxHp, s.hp + s.regen * dt);
@@ -448,23 +453,21 @@ window.onNativeBack = () => {
 };
 
 /* ---------- Eingabe ---------- */
-const stick = { on: false, id: -1, bx: 0, by: 0, px: 0, py: 0, x: 0, y: 0 }, keys = {}, STICK = 52;
-function releaseStick() { stick.on = false; stick.id = -1; stick.x = stick.y = 0; }
+const stick = { on: false, go: false, id: -1, x: 0, y: 0, gx: 0, gy: 0 }, keys = {}, FOLLOW = 6;
+function releaseStick() { stick.on = stick.go = false; stick.id = -1; }
+function aim(e) { stick.x = e.clientX / S; stick.y = e.clientY / S; }
 cv.addEventListener('pointerdown', e => {
   e.preventDefault(); audioOn();
   if (G.mode !== 'play') return;
   if (stick.on) { dash(); return; } // zweiter Finger = Dash
-  stick.on = true; stick.id = e.pointerId; stick.bx = stick.px = e.clientX; stick.by = stick.py = e.clientY; stick.x = stick.y = 0;
+  stick.on = true; stick.id = e.pointerId; aim(e);
+  // Wer den Pfeil selbst anfasst, haelt ihn genau dort fest. Sonst fliegt er zum Finger
+  const gx = P.x - stick.x, gy = P.y - stick.y, near = Math.hypot(gx, gy) < 70;
+  stick.gx = near ? gx : 0; stick.gy = near ? gy : 0;
   try { cv.setPointerCapture(e.pointerId); } catch (err) { /* egal */ }
 });
-cv.addEventListener('pointermove', e => {
-  if (e.pointerId !== stick.id) return;
-  let dx = e.clientX - stick.bx, dy = e.clientY - stick.by; const l = Math.hypot(dx, dy);
-  stick.px = e.clientX; stick.py = e.clientY;
-  if (l > STICK) { stick.bx += dx / l * (l - STICK); stick.by += dy / l * (l - STICK); dx = dx / l * STICK; dy = dy / l * STICK; }
-  stick.x = l < 6 ? 0 : dx / STICK; stick.y = l < 6 ? 0 : dy / STICK;
-});
-const lift = e => { if (e.pointerId === stick.id) releaseStick(); };
+cv.addEventListener('pointermove', e => { if (e.pointerId === stick.id) aim(e); });
+const lift = e => { if (e.pointerId === stick.id) { releaseStick(); stick.go = G.mode === 'play'; } };
 cv.addEventListener('pointerup', lift); cv.addEventListener('pointercancel', lift);
 $('dashBtn').addEventListener('pointerdown', e => { e.preventDefault(); dash(); });
 addEventListener('keydown', e => { keys[e.key.toLowerCase()] = true; if (e.key === ' ') { e.preventDefault(); dash(); } if (e.key === 'Escape') window.onNativeBack(); });
@@ -559,11 +562,6 @@ function draw() {
   ctx.textAlign = 'center';
   for (const t of texts) { ctx.globalAlpha = clamp(t.t * 3, 0, 1); ctx.fillStyle = t.c; ctx.font = `700 ${t.z}px system-ui,sans-serif`; ctx.fillText(t.s, t.x, t.y); }
   ctx.globalAlpha = 1; ctx.restore();
-
-  if (stick.on && G.mode === 'play') {
-    ctx.strokeStyle = '#ffffff55'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(stick.bx, stick.by, STICK, 0, TAU); ctx.stroke();
-    ctx.fillStyle = '#ffffff66'; ctx.beginPath(); ctx.arc(stick.bx + stick.x * STICK, stick.by + stick.y * STICK, 22, 0, TAU); ctx.fill();
-  }
 }
 const hudCache = {};
 function hudSet(k, v, fn) { if (hudCache[k] !== v) { hudCache[k] = v; fn(v); } }

@@ -75,7 +75,7 @@ p{margin:0;color:#c5bfe8;font-size:16px;line-height:1.45}
 <div id="screen" class="screen"><div class="in" id="panel"></div></div>
 <script src="game.js"></script>
 <script>
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
 // Im Safari-Fenster zeigen, wie das Spiel auf den Home-Bildschirm kommt (dort hat es einen eigenen, sicheren Spielstand)
 (() => {
   const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
