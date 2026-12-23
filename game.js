@@ -8,7 +8,8 @@ const TAU = Math.PI * 2;
 const rnd = (a, b) => a + Math.random() * (b - a);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const pick = a => a[Math.random() * a.length | 0];
-const WORLD = { w: 1000, h: 1300 };
+// Feste Spielflaeche: genau so gross wie der Bildschirm. FIELD ist der Teil, in dem sich alles bewegt (unter der Anzeige oben)
+const VIEW = 560, WORLD = { w: VIEW, h: 1200 }, FIELD = { t: 0, b: 1200 };
 
 /* ---------- Speicher ---------- */
 const KEY = 'neonarena1';
@@ -127,7 +128,6 @@ const shopCost = i => Math.round(i.cost * Math.pow(1.5, lvl(i.id)));
 const G = { mode: 'menu', wave: 0, score: 0, coins: 0, taken: {}, boss: null, t: 0, shake: 0, queue: 0, spawnT: 0, endT: 0 };
 let P = null, quiet = false;
 let foes = [], shots = [], bolts = [], parts = [], coins = [], marks = [], texts = [];
-const cam = { x: WORLD.w / 2, y: WORLD.h / 2 };
 
 function newStats() {
   const hp = 100 + 10 * lvl('hp');
@@ -137,9 +137,8 @@ function newStats() {
 function clearField() { foes = []; shots = []; bolts = []; parts = []; coins = []; marks = []; texts = []; G.boss = null; }
 function begin(run) {
   clearField(); releaseStick();
-  P = { x: WORLD.w / 2, y: WORLD.h / 2, r: 13, a: -Math.PI / 2, fire: 0, dashT: 0, dashCd: 0, inv: 0, dx: 0, dy: -1, s: run ? Object.assign({}, run.s) : newStats() };
+  P = { x: WORLD.w / 2, y: WORLD.h * 0.55, r: 13, a: -Math.PI / 2, fire: 0, dashT: 0, dashCd: 0, inv: 0, dx: 0, dy: -1, s: run ? Object.assign({}, run.s) : newStats() };
   G.score = run ? run.score : 0; G.coins = run ? run.coins : 0; G.taken = run ? Object.assign({}, run.taken) : {};
-  cam.x = P.x; cam.y = P.y;
   startWave(run ? run.wave : 1);
 }
 function startWave(w) {
@@ -153,7 +152,7 @@ function startWave(w) {
   store();
   if (boss) { banner('Bosskampf', BOSSES[(w / 5 - 1) % 3].name); sfx('boss'); }
   else banner('Welle ' + w, w === 1 ? 'Ziehen zum Bewegen. Du schießt automatisch.' : '');
-  show(null);
+  show(null); measure();
 }
 let bannerTimer = 0;
 function banner(a, b) {
@@ -166,7 +165,7 @@ function banner(a, b) {
 
 /* ---------- Gegner ---------- */
 const hpScale = w => 1 + 0.14 * (w - 1) + 0.012 * (w - 1) * (w - 1);
-const dmgScale = w => 1 + 0.045 * (w - 1);
+const dmgScale = w => 0.75 * (1 + 0.045 * (w - 1)); // etwas milder, weil die feste Flaeche kleiner ist
 function addFoe(type, x, y) {
   const d = TYPES[type], hp = d.hp * hpScale(G.wave);
   foes.push({ type, x, y, hp, max: hp, r: d.r, sp: d.sp * rnd(0.9, 1.1) * (1 + Math.min(G.wave, 25) * 0.008), dmg: d.dmg * dmgScale(G.wave),
@@ -174,13 +173,13 @@ function addFoe(type, x, y) {
 }
 function addBoss() {
   const n = G.wave / 5, b = BOSSES[(n - 1) % 3], hp = 750 * Math.pow(n, 1.55);
-  const f = { type: 'boss', x: WORLD.w / 2, y: P.y > WORLD.h / 2 ? 180 : WORLD.h - 180, hp, max: hp, r: 46, sp: 58, dmg: 22 * dmgScale(G.wave),
+  const f = { type: 'boss', x: WORLD.w / 2, y: P.y > WORLD.h / 2 ? FIELD.t + 110 : FIELD.b - 110, hp, max: hp, r: 46, sp: 58, dmg: 22 * dmgScale(G.wave),
     col: b.col, sides: b.sides, score: 400 * n, a: 0, cd: 1.6, flash: 0, orb: 0, kx: 0, ky: 0, name: b.name, attacks: b.attacks, k: 0, act: null, actT: 0, tick: 0 };
   foes.push(f); G.boss = f;
 }
 function mark(type) {
   let x, y, i = 0;
-  do { x = rnd(40, WORLD.w - 40); y = rnd(40, WORLD.h - 40); i++; } while (i < 20 && Math.hypot(x - P.x, y - P.y) < 210);
+  do { x = rnd(30, WORLD.w - 30); y = rnd(FIELD.t + 30, FIELD.b - 30); i++; } while (i < 20 && Math.hypot(x - P.x, y - P.y) < 210);
   marks.push({ type, x, y, t: 0.8 });
 }
 function randomType() {
@@ -254,7 +253,7 @@ function update(dt) {
     P.dashT -= dt; P.x += P.dx * 780 * dt; P.y += P.dy * 780 * dt;
     parts.push({ x: P.x, y: P.y, vx: 0, vy: 0, t: 0.25, m: 0.25, c: '#46c8ff', z: 9 });
   } else { P.x += ix * s.speed * dt; P.y += iy * s.speed * dt; }
-  P.x = clamp(P.x, P.r, WORLD.w - P.r); P.y = clamp(P.y, P.r, WORLD.h - P.r);
+  P.x = clamp(P.x, P.r, WORLD.w - P.r); P.y = clamp(P.y, FIELD.t + P.r, FIELD.b - P.r);
   P.inv -= dt; P.dashCd = Math.max(0, P.dashCd - dt); P.fire -= dt;
   s.hp = Math.min(s.maxHp, s.hp + s.regen * dt);
 
@@ -275,8 +274,8 @@ function update(dt) {
   // Wellen
   G.spawnT -= dt;
   if (G.bossPending && G.spawnT <= 0) { G.bossPending = false; addBoss(); }
-  if (G.queue > 0 && G.spawnT <= 0 && foes.length + marks.length < 45) {
-    G.queue--; mark(randomType()); G.spawnT = Math.max(0.16, 0.75 - G.wave * 0.035);
+  if (G.queue > 0 && G.spawnT <= 0 && foes.length + marks.length < 22) {
+    G.queue--; mark(randomType()); G.spawnT = Math.max(0.24, 0.9 - G.wave * 0.035);
   }
   for (const m of marks) { m.t -= dt; if (m.t <= 0) addFoe(m.type, m.x, m.y); }
   marks = marks.filter(m => m.t > 0);
@@ -304,7 +303,7 @@ function update(dt) {
         const e = Math.sqrt(q), k = (m - e) / e * 0.25; f.x -= ex * k; f.y -= ey * k; o.x += ex * k; o.y += ey * k;
       }
     }
-    f.x = clamp(f.x, f.r, WORLD.w - f.r); f.y = clamp(f.y, f.r, WORLD.h - f.r);
+    f.x = clamp(f.x, f.r, WORLD.w - f.r); f.y = clamp(f.y, FIELD.t + f.r, FIELD.b - f.r);
     if (d < f.r + P.r - 2) hurt(f.dmg);
     if (G.mode !== 'play') return;
     for (let k = 0; k < s.orbit && f.orb <= 0; k++) {
@@ -479,8 +478,16 @@ document.addEventListener('visibilitychange', () => {
 let W = 0, H = 0, S = 1, dpr = 1;
 function resize() {
   dpr = Math.min(window.devicePixelRatio || 1, 2);
-  W = innerWidth; H = innerHeight; cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
-  S = Math.min(W, H) / 430;
+  W = cv.clientWidth || innerWidth; H = cv.clientHeight || innerHeight; cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  S = Math.min(W, H) / VIEW; WORLD.w = W / S; WORLD.h = H / S; measure();
+}
+function measure() {
+  const hudEl = $('hud'), top = hudEl.hidden ? 0 : hudEl.querySelector('.top').getBoundingClientRect().bottom + (G.wave % 5 ? 4 : 40);
+  const low = hudEl.hidden ? 0 : Math.max(0, parseFloat(getComputedStyle(hudEl).paddingBottom) - 14);
+  FIELD.t = top / S; FIELD.b = (H - low) / S;
+  if (P) { P.x = clamp(P.x, P.r, WORLD.w - P.r); P.y = clamp(P.y, FIELD.t + P.r, FIELD.b - P.r); }
+  for (const c of coins) { c.x = clamp(c.x, 0, WORLD.w); c.y = clamp(c.y, FIELD.t, FIELD.b); }
+  for (const k of marks) { k.x = clamp(k.x, 30, WORLD.w - 30); k.y = clamp(k.y, FIELD.t + 30, FIELD.b - 30); }
 }
 addEventListener('resize', resize); resize();
 const glows = {};
@@ -500,21 +507,15 @@ function poly(x, y, r, n, a) {
 }
 function draw() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.fillStyle = '#0b0a1a'; ctx.fillRect(0, 0, W, H);
-  const vw = W / S, vh = H / S, m = 60;
-  const lim = (v, view, size) => view >= size + m * 2 ? size / 2 : clamp(v, view / 2 - m, size + m - view / 2);
-  if (P && G.mode !== 'menu') { cam.x += (P.x - cam.x) * 0.14; cam.y += (P.y - cam.y) * 0.14; }
-  else { cam.x = WORLD.w / 2 + Math.cos(performance.now() / 5000) * 160; cam.y = WORLD.h / 2 + Math.sin(performance.now() / 6000) * 200; }
-  const cx = lim(cam.x, vw, WORLD.w), cy = lim(cam.y, vh, WORLD.h);
+  ctx.fillStyle = '#12102b'; ctx.fillRect(0, 0, W, H);
   const paused = G.mode === 'pause';
   const sx = paused ? 0 : rnd(-1, 1) * G.shake, sy = paused ? 0 : rnd(-1, 1) * G.shake;
-  ctx.save(); ctx.translate(W / 2, H / 2); ctx.scale(S, S); ctx.translate(-cx + sx, -cy + sy);
-  ctx.fillStyle = '#12102b'; ctx.fillRect(0, 0, WORLD.w, WORLD.h);
+  ctx.save(); ctx.scale(S, S); ctx.translate(sx, sy);
   ctx.strokeStyle = '#221d4d'; ctx.lineWidth = 1; ctx.beginPath();
-  for (let x = 50; x < WORLD.w; x += 50) { ctx.moveTo(x, 0); ctx.lineTo(x, WORLD.h); }
-  for (let y = 50; y < WORLD.h; y += 50) { ctx.moveTo(0, y); ctx.lineTo(WORLD.w, y); }
+  // Das Gitter laeuft ueber den Bildschirm hinaus, damit auch beim Wackeln kein Rand zu sehen ist
+  for (let x = WORLD.w / 2 % 50 - 50; x < WORLD.w + 50; x += 50) { ctx.moveTo(x, -50); ctx.lineTo(x, WORLD.h + 50); }
+  for (let y = WORLD.h / 2 % 50 - 50; y < WORLD.h + 50; y += 50) { ctx.moveTo(-50, y); ctx.lineTo(WORLD.w + 50, y); }
   ctx.stroke();
-  ctx.strokeStyle = G.boss ? '#ff4d6d' : '#46c8ff'; ctx.lineWidth = 4; ctx.strokeRect(0, 0, WORLD.w, WORLD.h);
 
   for (const k of marks) {
     ctx.strokeStyle = TYPES[k.type].col; ctx.lineWidth = 2; ctx.globalAlpha = 0.4 + 0.5 * Math.abs(Math.sin(k.t * 12));
@@ -592,6 +593,6 @@ function frame(t) {
 show('menu'); requestAnimationFrame(frame);
 
 // Zugriff fuer automatische Tests
-window.__arena = { G, save, stick, update, draw, begin, choose, dash, act, startWave,
+window.__arena = { WORLD, FIELD, G, save, stick, update, draw, begin, choose, dash, act, startWave,
   get P() { return P; }, get foes() { return foes; }, get bolts() { return bolts; }, get marks() { return marks; }, set quiet(v) { quiet = v; } };
 })();

@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Neon Arena">
-<meta name="theme-color" content="#0b0a1a">
+<meta name="theme-color" content="#12102b">
 <link rel="apple-touch-icon" href="symbol-180.png">
 <link rel="icon" href="symbol-192.png">
 <link rel="manifest" href="manifest.webmanifest">
@@ -16,8 +16,9 @@
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 [hidden]{display:none!important}
-html,body{margin:0;height:100%;overflow:hidden;background:#0b0a1a;color:#f2efff;font-family:system-ui,-apple-system,Roboto,sans-serif;touch-action:none;overscroll-behavior:none}
+html,body{margin:0;height:100%;overflow:hidden;background:#12102b;color:#f2efff;font-family:system-ui,-apple-system,Roboto,sans-serif;touch-action:none;overscroll-behavior:none}
 canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+@media (display-mode:standalone){canvas{height:100vh;height:100lvh}}
 button{font:inherit;color:inherit;border:0;cursor:pointer;touch-action:manipulation}
 #hud{position:fixed;inset:0;pointer-events:none;padding:calc(env(safe-area-inset-top) + 12px) calc(env(safe-area-inset-right) + 14px) calc(env(safe-area-inset-bottom) + 14px) calc(env(safe-area-inset-left) + 14px)}
 .top{display:flex;align-items:center;gap:12px}
